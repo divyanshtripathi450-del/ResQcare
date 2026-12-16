@@ -1,0 +1,20 @@
+$kind: collection
+name: Resqcare Emergency Flow
+description: End-to-end flow - patient login, create emergency, hospital login, accept, assign ambulance. Run with the collection runner in order. Requires at least one available ambulance with GPS location.
+variables:
+  - key: base_url
+    value: 'http://localhost:5000'
+  - key: patient_email
+    value: ''
+  - key: patient_password
+    value: ''
+  - key: hospital_email
+    value: ''
+  - key: hospital_password
+    value: ''
+  - key: patient_token
+    value: ''
+  - key: hospital_token
+    value: ''
+  - key: emergency_id
+    value: ''

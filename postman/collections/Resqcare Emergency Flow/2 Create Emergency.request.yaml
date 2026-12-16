@@ -1,0 +1,30 @@
+$kind: http-request
+name: 2 Create Emergency
+method: POST
+url: '{{base_url}}/api/emergency'
+order: 2000
+headers:
+  Content-Type: application/json
+auth:
+  type: bearer
+  credentials:
+    token: '{{patient_token}}'
+body:
+  type: json
+  content: |-
+    {
+      "emergencyType": "Cardiac",
+      "description": "Chest pain - automated test",
+      "location": "Test Street, City",
+      "latitude": 28.6139,
+      "longitude": 77.2090
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 201", () => pm.response.to.have.status(201));
+      const json = pm.response.json();
+      pm.test("Emergency created with id", () => pm.expect(json.emergencyRequest._id).to.be.a("string"));
+      pm.test("Initial status is pending", () => pm.expect(json.emergencyRequest.status).to.eql("pending"));
+      pm.collectionVariables.set("emergency_id", json.emergencyRequest._id);

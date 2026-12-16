@@ -1,0 +1,22 @@
+$kind: http-request
+name: 1 Patient Login
+method: POST
+url: '{{base_url}}/api/users/login'
+order: 1000
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{patient_email}}",
+      "password": "{{patient_password}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Status is 200", () => pm.response.to.have.status(200));
+      const json = pm.response.json();
+      pm.test("Token returned", () => pm.expect(json.token).to.be.a("string").and.not.empty);
+      pm.collectionVariables.set("patient_token", json.token);
