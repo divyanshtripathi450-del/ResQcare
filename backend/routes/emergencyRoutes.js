@@ -539,4 +539,134 @@ router.patch("/:id/assign-ambulance", authMiddleware, async (req, res) => {
   }
 });
 
+// Auto-match nearest hospitals based on emergencyType & patient GPS
+router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
+  try {
+    // 1. Validate Emergency ObjectId
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid emergency request ID",
+      });
+    }
+
+    const emergency = await EmergencyRequest.findById(req.params.id).lean();
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency request not found",
+      });
+    }
+
+    // 2. Security check: sirf request owner patient, hospital, ya admin dekh sake
+    const isOwner = emergency.patient.toString() === req.user.id;
+    const isStaff = ["hospital", "admin"].includes(req.user.role);
+    if (!isOwner && !isStaff) {
+      return res.status(403).json({
+        success: false,
+        message: "Not authorized to access this emergency request",
+      });
+    }
+
+    // 3. Check patient GPS coordinates
+    if (
+      !emergency.coordinates ||
+      !Number.isFinite(emergency.coordinates.latitude) ||
+      !Number.isFinite(emergency.coordinates.longitude)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid patient GPS coordinates not available",
+      });
+    }
+
+    // 4. Smart resource filter based on emergencyType
+    const type = (emergency.emergencyType || "").toLowerCase();
+    const filter = {
+      emergencyAvailable: true,
+      availableBeds: { $gt: 0 },
+      "location.latitude": { $ne: null },
+      "location.longitude": { $ne: null },
+    };
+
+    const requiredResources = ["availableBeds"];
+
+    if (type.includes("cardiac") || type.includes("heart") || type.includes("stroke")) {
+      filter.availableIcuBeds = { $gt: 0 };
+      filter.availableVentilators = { $gt: 0 };
+      requiredResources.push("availableIcuBeds", "availableVentilators");
+    } else if (type.includes("breath") || type.includes("respiratory") || type.includes("oxygen") || type.includes("asthma")) {
+      filter.availableOxygenCylinders = { $gt: 0 };
+      filter.availableVentilators = { $gt: 0 };
+      requiredResources.push("availableOxygenCylinders", "availableVentilators");
+    } else if (type.includes("accident") || type.includes("trauma") || type.includes("fracture") || type.includes("bleed")) {
+      filter.traumaCenterAvailable = true;
+      filter.bloodBankAvailable = true;
+      requiredResources.push("traumaCenterAvailable", "bloodBankAvailable");
+    } else if (type.includes("burn")) {
+      filter.availableIcuBeds = { $gt: 0 };
+      requiredResources.push("availableIcuBeds");
+    }
+
+    // Optional manual query overrides (e.g. ?icu=true&oxygen=true&radius=50)
+    if (req.query.icu === "true") filter.availableIcuBeds = { $gt: 0 };
+    if (req.query.ventilator === "true") filter.availableVentilators = { $gt: 0 };
+    if (req.query.oxygen === "true") filter.availableOxygenCylinders = { $gt: 0 };
+    if (req.query.bloodBank === "true") filter.bloodBankAvailable = true;
+    if (req.query.traumaCenter === "true") filter.traumaCenterAvailable = true;
+
+    const maxRadius = req.query.radius ? parseFloat(req.query.radius) : 25;
+
+    // 5. Fetch & sort hospitals by distance
+    const hospitals = await Hospital.find(filter).select("-password").lean();
+
+    const matchedHospitals = hospitals
+      .filter(
+        (h) =>
+          h.location &&
+          Number.isFinite(h.location.latitude) &&
+          Number.isFinite(h.location.longitude)
+      )
+      .map((hospital) => {
+        const distance = calculateDistance(
+          emergency.coordinates.latitude,
+          emergency.coordinates.longitude,
+          hospital.location.latitude,
+          hospital.location.longitude
+        );
+        return {
+          ...hospital,
+          distanceInKm: Number(distance.toFixed(2)),
+        };
+      })
+      .filter((h) => h.distanceInKm <= maxRadius)
+      .sort((a, b) => a.distanceInKm - b.distanceInKm);
+
+    if (matchedHospitals.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "No matching hospitals found for this emergency within the radius",
+        emergencyType: emergency.emergencyType,
+        requiredResources,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      emergencyId: emergency._id,
+      emergencyType: emergency.emergencyType,
+      requiredResources,
+      count: matchedHospitals.length,
+      bestMatch: matchedHospitals[0],
+      hospitals: matchedHospitals,
+    });
+  } catch (error) {
+    console.error("Matched Hospitals Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to match hospitals",
+      error: error.message,
+    });
+  }
+});
 module.exports = router;
