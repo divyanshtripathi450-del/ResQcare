@@ -1,4 +1,3 @@
-
 const express = require("express");
 const router = express.Router();
 
@@ -8,27 +7,29 @@ const Ambulance = require("../models/Ambulance");
 const authMiddleware = require("../middleware/authMiddleware");
 const Hospital = require("../models/Hospital");
 
-
 // Calculate distance between two GPS coordinates
 function calculateDistance(lat1, lon1, lat2, lon2) {
-    const R = 6371; // Earth's radius in KM
+  const R = 6371; // Earth's radius in KM
 
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
 
-    const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(lat1 * Math.PI / 180) *
-        Math.cos(lat2 * Math.PI / 180) *
-        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
 
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
-    return R * c;
+  return R * c;
 }
+
 router.post("/", authMiddleware, async (req, res) => {
   try {
-    const { emergencyType, description, location,latitude,longitude } = req.body;
+    const { emergencyType, description, location, latitude, longitude } =
+      req.body;
 
     if (req.user.role !== "patient") {
       return res.status(403).json({
@@ -42,17 +43,17 @@ router.post("/", authMiddleware, async (req, res) => {
       });
     }
     if (
-  typeof latitude !== "number" ||
-  typeof longitude !== "number" ||
-  latitude < -90 ||
-  latitude > 90 ||
-  longitude < -180 ||
-  longitude > 180
-) {
-  return res.status(400).json({
-    message: "Valid latitude and longitude are required",
-  });
-}
+      typeof latitude !== "number" ||
+      typeof longitude !== "number" ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return res.status(400).json({
+        message: "Valid latitude and longitude are required",
+      });
+    }
 
     const emergencyRequest = await EmergencyRequest.create({
       patient: req.user.id,
@@ -76,7 +77,6 @@ router.post("/", authMiddleware, async (req, res) => {
     });
   }
 });
-
 
 router.get("/pending", authMiddleware, async (req, res) => {
   try {
@@ -103,7 +103,6 @@ router.get("/pending", authMiddleware, async (req, res) => {
     });
   }
 });
-
 
 router.patch("/:id/accept", authMiddleware, async (req, res) => {
   try {
@@ -164,7 +163,6 @@ router.patch("/:id/accept", authMiddleware, async (req, res) => {
     });
   }
 });
-
 
 router.get("/assigned", authMiddleware, async (req, res) => {
   try {
@@ -263,6 +261,76 @@ router.patch("/:id/status", authMiddleware, async (req, res) => {
   }
 });
 
+// POST /api/emergency/sos (Public - 1-Click Guest SOS, No JWT required)
+router.post("/sos", async (req, res) => {
+  try {
+    const {
+      guestName,
+      guestPhone,
+      emergencyType,
+      description,
+      location,
+      latitude,
+      longitude,
+    } = req.body;
+
+    // 1. Required fields check
+    if (!guestPhone || latitude === undefined || longitude === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "guestPhone, latitude, and longitude are required.",
+      });
+    }
+
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+
+    // 2. Numeric & range validation for coordinates
+    if (
+      Number.isNaN(lat) ||
+      Number.isNaN(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Valid numeric latitude (-90 to 90) and longitude (-180 to 180) are required.",
+      });
+    }
+
+    // 3. Create Guest SOS Request matching updated EmergencyRequest schema
+    const sosRequest = await EmergencyRequest.create({
+      isGuest: true,
+      patient: null,
+      guestName: guestName?.trim() || "Guest User",
+      guestPhone: String(guestPhone).trim(),
+      emergencyType: emergencyType?.trim() || "General Emergency",
+      description: description?.trim() || "1-Click Guest SOS triggered",
+      location: location?.trim() || `Lat: ${lat}, Lng: ${lng}`,
+      coordinates: {
+        latitude: lat,
+        longitude: lng,
+      },
+      status: "pending",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Guest SOS request created successfully.",
+      data: sosRequest,
+    });
+  } catch (error) {
+    console.error("Guest SOS Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while creating SOS request.",
+    });
+  }
+});
+
 // Find nearest available ambulance
 router.get("/:id/nearest-ambulance", authMiddleware, async (req, res) => {
   try {
@@ -280,8 +348,11 @@ router.get("/:id/nearest-ambulance", authMiddleware, async (req, res) => {
       });
     }
 
-    // Security check: sirf request creator patient, hospital, ya admin dekh sake
-    const isOwner = emergency.patient.toString() === req.user.id;
+    // Security check: null-safe for Guest SOS
+    const isOwner =
+      !emergency.isGuest &&
+      emergency.patient &&
+      emergency.patient.toString() === req.user.id;
     const isStaff = ["hospital", "admin"].includes(req.user.role);
     if (!isOwner && !isStaff) {
       return res.status(403).json({
@@ -357,6 +428,7 @@ router.get("/:id/nearest-ambulance", authMiddleware, async (req, res) => {
     });
   }
 });
+
 // Assign nearest available ambulance (Atomic & Race-Condition Safe)
 router.patch("/:id/assign-ambulance", authMiddleware, async (req, res) => {
   try {
@@ -489,7 +561,8 @@ router.patch("/:id/assign-ambulance", authMiddleware, async (req, res) => {
     if (!lockedAmbulance) {
       return res.status(409).json({
         success: false,
-        message: "Nearby ambulances were just booked by another request, please retry",
+        message:
+          "Nearby ambulances were just booked by another request, please retry",
       });
     }
 
@@ -509,7 +582,10 @@ router.patch("/:id/assign-ambulance", authMiddleware, async (req, res) => {
       { new: true }
     )
       .populate("patient", "name phone email")
-      .populate("assignedAmbulance", "ambulanceNumber driverName driverPhone status");
+      .populate(
+        "assignedAmbulance",
+        "ambulanceNumber driverName driverPhone status"
+      );
 
     // Safety Rollback: agar kisi wajah se emergency update nahi hui toh ambulance free kar do
     if (!updatedEmergency) {
@@ -558,8 +634,11 @@ router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
       });
     }
 
-    // 2. Security check: sirf request owner patient, hospital, ya admin dekh sake
-    const isOwner = emergency.patient.toString() === req.user.id;
+    // 2. Security check: null-safe for Guest SOS
+    const isOwner =
+      !emergency.isGuest &&
+      emergency.patient &&
+      emergency.patient.toString() === req.user.id;
     const isStaff = ["hospital", "admin"].includes(req.user.role);
     if (!isOwner && !isStaff) {
       return res.status(403).json({
@@ -591,15 +670,32 @@ router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
 
     const requiredResources = ["availableBeds"];
 
-    if (type.includes("cardiac") || type.includes("heart") || type.includes("stroke")) {
+    if (
+      type.includes("cardiac") ||
+      type.includes("heart") ||
+      type.includes("stroke")
+    ) {
       filter.availableIcuBeds = { $gt: 0 };
       filter.availableVentilators = { $gt: 0 };
       requiredResources.push("availableIcuBeds", "availableVentilators");
-    } else if (type.includes("breath") || type.includes("respiratory") || type.includes("oxygen") || type.includes("asthma")) {
+    } else if (
+      type.includes("breath") ||
+      type.includes("respiratory") ||
+      type.includes("oxygen") ||
+      type.includes("asthma")
+    ) {
       filter.availableOxygenCylinders = { $gt: 0 };
       filter.availableVentilators = { $gt: 0 };
-      requiredResources.push("availableOxygenCylinders", "availableVentilators");
-    } else if (type.includes("accident") || type.includes("trauma") || type.includes("fracture") || type.includes("bleed")) {
+      requiredResources.push(
+        "availableOxygenCylinders",
+        "availableVentilators"
+      );
+    } else if (
+      type.includes("accident") ||
+      type.includes("trauma") ||
+      type.includes("fracture") ||
+      type.includes("bleed")
+    ) {
       filter.traumaCenterAvailable = true;
       filter.bloodBankAvailable = true;
       requiredResources.push("traumaCenterAvailable", "bloodBankAvailable");
@@ -610,8 +706,10 @@ router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
 
     // Optional manual query overrides (e.g. ?icu=true&oxygen=true&radius=50)
     if (req.query.icu === "true") filter.availableIcuBeds = { $gt: 0 };
-    if (req.query.ventilator === "true") filter.availableVentilators = { $gt: 0 };
-    if (req.query.oxygen === "true") filter.availableOxygenCylinders = { $gt: 0 };
+    if (req.query.ventilator === "true")
+      filter.availableVentilators = { $gt: 0 };
+    if (req.query.oxygen === "true")
+      filter.availableOxygenCylinders = { $gt: 0 };
     if (req.query.bloodBank === "true") filter.bloodBankAvailable = true;
     if (req.query.traumaCenter === "true") filter.traumaCenterAvailable = true;
 
@@ -645,7 +743,8 @@ router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
     if (matchedHospitals.length === 0) {
       return res.status(404).json({
         success: false,
-        message: "No matching hospitals found for this emergency within the radius",
+        message:
+          "No matching hospitals found for this emergency within the radius",
         emergencyType: emergency.emergencyType,
         requiredResources,
       });
@@ -669,4 +768,5 @@ router.get("/:id/matched-hospitals", authMiddleware, async (req, res) => {
     });
   }
 });
+
 module.exports = router;

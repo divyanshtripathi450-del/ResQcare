@@ -5,9 +5,36 @@ const emergencyRequestSchema = new mongoose.Schema(
     patient: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient ID is required"],
+      required: function () {
+        return !this.isGuest;
+      },
+      default: null,
       index: true,
     },
+
+    // --- Guest SOS Fields ---
+    isGuest: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    guestName: {
+      type: String,
+      trim: true,
+      default: "Guest User",
+      maxlength: [100, "Guest name cannot exceed 100 characters"],
+    },
+
+    guestPhone: {
+      type: String,
+      trim: true,
+      required: function () {
+        return this.isGuest;
+      },
+      maxlength: [20, "Guest phone cannot exceed 20 characters"],
+    },
+    // ------------------------
 
     emergencyType: {
       type: String,
