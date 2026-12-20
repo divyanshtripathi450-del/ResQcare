@@ -452,4 +452,106 @@ router.post("/compare", async (req, res) => {
     });
   }
 });
+// Normal Mode: Browse & Filter All Hospitals
+// Example: GET /api/hospitals?city=Greater Noida&search=care&beds=true&page=1&limit=10
+router.get("/", async (req, res) => {
+  try {
+    const {
+      city,
+      search,
+      beds,
+      icu,
+      ventilator,
+      oxygen,
+      bloodBank,
+      traumaCenter,
+      emergencyAvailable,
+    } = req.query;
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+
+    if (city) {
+      filter.city = { $regex: city.trim(), $options: "i" };
+    }
+
+    if (search) {
+      const regex = { $regex: search.trim(), $options: "i" };
+      filter.$or = [{ hospitalName: regex }, { address: regex }];
+    }
+
+    if (beds === "true") filter.availableBeds = { $gt: 0 };
+    if (icu === "true") filter.availableIcuBeds = { $gt: 0 };
+    if (ventilator === "true") filter.availableVentilators = { $gt: 0 };
+    if (oxygen === "true") filter.availableOxygenCylinders = { $gt: 0 };
+    if (bloodBank === "true") filter.bloodBankAvailable = true;
+    if (traumaCenter === "true") filter.traumaCenterAvailable = true;
+    if (emergencyAvailable === "true") filter.emergencyAvailable = true;
+
+    const [hospitals, total] = await Promise.all([
+      Hospital.find(filter)
+        .select("-password")
+        .sort({ availableBeds: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Hospital.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: hospitals.length,
+      total,
+      page,
+      totalPages: Math.ceil(total / limit),
+      hospitals,
+    });
+  } catch (error) {
+    console.log("List Hospitals Error:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch hospitals",
+      error: error.message,
+    });
+  }
+});
+
+// Normal Mode: Get Single Hospital Public Details
+// Example: GET /api/hospitals/6b25a0f1dd4c8113ecfbdd20
+router.get("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid hospital ID",
+      });
+    }
+
+    const hospital = await Hospital.findById(id).select("-password").lean();
+
+    if (!hospital) {
+      return res.status(404).json({
+        success: false,
+        message: "Hospital not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      hospital,
+    });
+  } catch (error) {
+    console.log("Get Hospital Details Error:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch hospital details",
+      error: error.message,
+    });
+  }
+});
 module.exports = router;
