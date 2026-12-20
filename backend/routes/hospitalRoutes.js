@@ -1,4 +1,6 @@
+const mongoose = require("mongoose");
 const express = require("express");
+
 const router = express.Router();
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -312,4 +314,142 @@ router.get("/nearby", async (req, res) => {
   }
 });
 
+// Compare Multiple Hospitals Side-by-Side
+// Endpoint: POST /api/hospitals/compare
+router.post("/compare", async (req, res) => {
+  try {
+    const { hospitalIds, latitude, longitude } = req.body;
+
+    // 1. Validate hospitalIds array (min 2, max 5)
+    if (!Array.isArray(hospitalIds) || hospitalIds.length < 2 || hospitalIds.length > 5) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide between 2 and 5 hospital IDs to compare",
+      });
+    }
+
+    // Remove duplicate IDs & validate ObjectId format
+    const uniqueIds = [...new Set(hospitalIds)];
+    const invalidIds = uniqueIds.filter((id) => !mongoose.Types.ObjectId.isValid(id));
+    if (invalidIds.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid hospital ID(s) provided",
+        invalidIds,
+      });
+    }
+
+    // 2. Fetch hospitals safely without passwords
+    const hospitals = await Hospital.find({
+      _id: { $in: uniqueIds },
+    })
+      .select("-password")
+      .lean();
+
+    if (hospitals.length < 2) {
+      return res.status(404).json({
+        success: false,
+        message: "At least 2 valid hospitals are required for comparison",
+      });
+    }
+
+    // Check if user sent valid coordinates for distance calculation
+    const hasCoordinates =
+      latitude !== undefined &&
+      longitude !== undefined &&
+      Number.isFinite(Number(latitude)) &&
+      Number.isFinite(Number(longitude));
+
+    const userLat = hasCoordinates ? Number(latitude) : null;
+    const userLng = hasCoordinates ? Number(longitude) : null;
+
+    // 3. Build clean side-by-side comparison payload
+    const comparison = hospitals.map((h) => {
+      let distanceInKm = null;
+      if (
+        hasCoordinates &&
+        h.location &&
+        Number.isFinite(h.location.latitude) &&
+        Number.isFinite(h.location.longitude)
+      ) {
+        distanceInKm = Number(
+          calculateDistance(
+            userLat,
+            userLng,
+            h.location.latitude,
+            h.location.longitude
+          ).toFixed(2)
+        );
+      }
+
+      return {
+        id: h._id,
+        hospitalName: h.hospitalName,
+        city: h.city,
+        address: h.address,
+        phone: h.phone,
+        emergencyAvailable: h.emergencyAvailable,
+        distanceInKm,
+        beds: {
+          available: h.availableBeds,
+          total: h.totalBeds,
+        },
+        icuBeds: {
+          available: h.availableIcuBeds,
+          total: h.totalIcuBeds,
+        },
+        ventilators: {
+          available: h.availableVentilators,
+          total: h.totalVentilators,
+        },
+        oxygenCylinders: {
+          available: h.availableOxygenCylinders,
+          total: h.totalOxygenCylinders,
+        },
+        bloodBankAvailable: h.bloodBankAvailable,
+        traumaCenterAvailable: h.traumaCenterAvailable,
+      };
+    });
+
+    // Sort by distance if coordinates were provided
+    if (hasCoordinates) {
+      comparison.sort((a, b) => {
+        if (a.distanceInKm === null) return 1;
+        if (b.distanceInKm === null) return -1;
+        return a.distanceInKm - b.distanceInKm;
+      });
+    }
+
+    // 4. Quick summary highlights (useful for frontend UI badges)
+    const summary = {
+      nearestHospital:
+        hasCoordinates && comparison[0]?.distanceInKm !== null
+          ? comparison[0].hospitalName
+          : null,
+      mostAvailableBeds: [...comparison].sort(
+        (a, b) => b.beds.available - a.beds.available
+      )[0].hospitalName,
+      mostIcuBeds: [...comparison].sort(
+        (a, b) => b.icuBeds.available - a.icuBeds.available
+      )[0].hospitalName,
+      mostVentilators: [...comparison].sort(
+        (a, b) => b.ventilators.available - a.ventilators.available
+      )[0].hospitalName,
+    };
+
+    return res.status(200).json({
+      success: true,
+      count: comparison.length,
+      summary,
+      hospitals: comparison,
+    });
+  } catch (error) {
+    console.log("Compare Hospitals Error:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to compare hospitals",
+      error: error.message,
+    });
+  }
+});
 module.exports = router;
