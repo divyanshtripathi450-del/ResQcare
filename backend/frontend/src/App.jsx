@@ -6,6 +6,7 @@ import Compare from './pages/Compare';
 import EmergencySOS from './pages/EmergencySOS';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import HospitalDashboard from './pages/HospitalDashboard';
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
           <Route path="/sos" element={<EmergencySOS />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/hospital-dashboard" element={<HospitalDashboard />} />
         </Routes>
       </main>
     </div>
