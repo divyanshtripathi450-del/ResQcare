@@ -331,8 +331,8 @@ router.post("/sos", async (req, res) => {
   }
 });
 
-// Find nearest available ambulance
-router.get("/:id/nearest-ambulance", authMiddleware, async (req, res) => {
+// Find nearest available ambulance (Guest SOS allowed without login)
+router.get("/:id/nearest-ambulance", async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
@@ -345,18 +345,6 @@ router.get("/:id/nearest-ambulance", authMiddleware, async (req, res) => {
     if (!emergency) {
       return res.status(404).json({
         message: "Emergency request not found",
-      });
-    }
-
-    // Security check: null-safe for Guest SOS
-    const isOwner =
-      !emergency.isGuest &&
-      emergency.patient &&
-      emergency.patient.toString() === req.user.id;
-    const isStaff = ["hospital", "admin"].includes(req.user.role);
-    if (!isOwner && !isStaff) {
-      return res.status(403).json({
-        message: "Not authorized to access this emergency request",
       });
     }
 

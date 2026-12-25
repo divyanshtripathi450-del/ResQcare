@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { ShieldAlert, MapPin, Loader2, CheckCircle2, Phone } from 'lucide-react';
+import {
+  ShieldAlert,
+  MapPin,
+  Loader2,
+  CheckCircle2,
+  Phone,
+  Ambulance,
+  Building2,
+  AlertCircle,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import API from '../services/api';
 
@@ -12,6 +21,10 @@ export default function EmergencySOS() {
   const [locLoading, setLocLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+
+  const [ambLoading, setAmbLoading] = useState(false);
+  const [nearestAmbulance, setNearestAmbulance] = useState(null);
+  const [ambError, setAmbError] = useState('');
 
   const getLocation = () => {
     if (!navigator.geolocation) {
@@ -46,6 +59,10 @@ export default function EmergencySOS() {
     }
 
     setSubmitting(true);
+    setResult(null);
+    setNearestAmbulance(null);
+    setAmbError('');
+
     try {
       const payload = {
         guestPhone: guestPhone.trim(),
@@ -59,6 +76,32 @@ export default function EmergencySOS() {
       console.log('SOS Response:', res.data);
       setResult(res.data);
       toast.success('Emergency SOS bhej diya gaya!');
+
+      const emergencyId =
+        res.data?._id || res.data?.emergency?._id || res.data?.data?._id;
+
+      // SOS create hote hi turant nearest ambulance find karo
+      if (emergencyId) {
+        setAmbLoading(true);
+        try {
+          const ambRes = await API.get(
+            `/emergency/${emergencyId}/nearest-ambulance`
+          );
+          console.log('Nearest Ambulance Response:', ambRes.data);
+          setNearestAmbulance({
+            ...(ambRes.data?.nearestAmbulance || ambRes.data),
+            distanceInKm: ambRes.data?.distanceInKm,
+          });
+        } catch (ambErr) {
+          console.error('Ambulance Error:', ambErr.response?.data || ambErr);
+          setAmbError(
+            ambErr.response?.data?.message ||
+              'Abhi aas-paas koi available ambulance nahi mili.'
+          );
+        } finally {
+          setAmbLoading(false);
+        }
+      }
     } catch (err) {
       console.error('SOS Error:', err.response?.data || err);
       toast.error(err.response?.data?.message || 'SOS request fail ho gayi');
@@ -66,6 +109,9 @@ export default function EmergencySOS() {
       setSubmitting(false);
     }
   };
+
+  const requestId =
+    result?._id || result?.emergency?._id || result?.data?._id || 'Saved';
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-10">
@@ -179,6 +225,7 @@ export default function EmergencySOS() {
           </button>
         </form>
 
+        {/* SOS Created Card */}
         {result && (
           <div className="mt-6 bg-green-50 border border-green-200 rounded-xl p-4">
             <p className="text-green-800 font-semibold flex items-center gap-2">
@@ -186,8 +233,77 @@ export default function EmergencySOS() {
               SOS Request Created!
             </p>
             <p className="text-xs text-green-700 mt-2 break-all">
-              Request ID: {result._id || result.emergency?._id || result.data?._id || 'Saved'}
+              Request ID: {requestId}
             </p>
+          </div>
+        )}
+
+        {/* Ambulance Loading */}
+        {ambLoading && (
+          <div className="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center gap-2 text-sm text-blue-700">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Nearest available ambulance dhoondh rahe hain...
+          </div>
+        )}
+
+        {/* Ambulance Error */}
+        {ambError && (
+          <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-2 text-sm text-amber-800">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{ambError}</span>
+          </div>
+        )}
+
+        {/* Nearest Ambulance Result */}
+        {nearestAmbulance && (
+          <div className="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-2">
+            <p className="text-blue-900 font-semibold flex items-center gap-2">
+              <Ambulance className="w-5 h-5 text-blue-600" />
+              Nearest Ambulance Found
+            </p>
+
+            <div className="text-sm text-gray-700 space-y-1">
+              <p>
+                <span className="font-medium">Vehicle:</span>{' '}
+                {nearestAmbulance.vehicleNumber ||
+                  nearestAmbulance.ambulanceNumber ||
+                  nearestAmbulance.name ||
+                  'N/A'}
+              </p>
+              <p>
+                <span className="font-medium">Distance:</span>{' '}
+                {nearestAmbulance.distanceInKm ??
+                  nearestAmbulance.distanceKm ??
+                  nearestAmbulance.distance ??
+                  'N/A'}{' '}
+                km
+              </p>
+              {(nearestAmbulance.hospital?.hospitalName ||
+                nearestAmbulance.hospital?.name) && (
+                <p className="flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-blue-600" />
+                  <span>
+                    <span className="font-medium">Hospital:</span>{' '}
+                    {nearestAmbulance.hospital.hospitalName ||
+                      nearestAmbulance.hospital.name}
+                    {nearestAmbulance.hospital.city
+                      ? ` (${nearestAmbulance.hospital.city})`
+                      : ''}
+                  </span>
+                </p>
+              )}
+              {(nearestAmbulance.driverPhone ||
+                nearestAmbulance.hospital?.phone) && (
+                <p className="flex items-center gap-1.5">
+                  <Phone className="w-4 h-4 text-blue-600" />
+                  <span>
+                    <span className="font-medium">Contact:</span>{' '}
+                    {nearestAmbulance.driverPhone ||
+                      nearestAmbulance.hospital?.phone}
+                  </span>
+                </p>
+              )}
+            </div>
           </div>
         )}
       </div>
